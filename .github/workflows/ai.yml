@@ -28,6 +28,12 @@ jobs:
         run: |
           docker run -d --name litellm-postgres -e POSTGRES_USER=${{ secrets.POSTGRES_USER }} -e POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }} -e POSTGRES_DB=litellm -p 5432:5432 postgres:16
 
+          pip install prisma psycopg2-binary
+
+          SCHEMA_PATH=$(find /home/runner/.local/lib/python3.14/site-packages -name "schema.prisma" -path "*litellm_proxy_extras*" 2>/dev/null | head -n 1)
+          echo "Using schema: $SCHEMA_PATH"
+          prisma generate --schema "$SCHEMA_PATH"
+
       - name: Create LiteLLM config
         run: |
           cat > config.yaml <<'EOF'
