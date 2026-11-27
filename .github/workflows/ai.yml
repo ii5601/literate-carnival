@@ -12,7 +12,7 @@ jobs:
       - name: Install Programs
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
-          pip install litellm "litellm[proxy]"
+          pip install litellm litellm[proxy] litellm[extra_proxy]
           
           if ! command -v ngrok >/dev/null 2>&1; then
             if command -v snap >/dev/null 2>&1; then
