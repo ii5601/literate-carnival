@@ -11,161 +11,54 @@ jobs:
     steps:
       - name: Install Programs
         run: |
-          echo "Installing Tailscale"
-          curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
-          curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list | sudo tee /etc/apt/sources.list.d/tailscale.list
-          sudo apt-get update
-          sudo apt-get install -y tailscale
-
-          echo "Installing Ollama"
           curl -fsSL https://ollama.com/install.sh | sh
-
-          echo "Installing Docker if not present"
-          if ! command -v docker &> /dev/null; then
-              curl -fsSL https://get.docker.com -o get-docker.sh
-              sudo sh get-docker.sh
-              sudo usermod -aG docker $USER
+          pip install litellm "litellm[proxy]"
+          
+          if ! command -v ngrok >/dev/null 2>&1; then
+            if command -v snap >/dev/null 2>&1; then
+              sudo snap install ngrok
+            else
+              # Fallback: download binary
+              curl -sSL https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz \
+                | sudo tar -xz -C /usr/local/bin
+            fi
           fi
 
-      - name: Establish Tailscale Connection and Run Web UI
+
+      - name: Auth Ngrok
         run: |
-          # Bring up Tailscale with the provided auth key
-          sudo tailscale up --authkey=${{ secrets.TAILSCALE_AUTH_KEY }} --hostname=ai-gh-runner
+          ngrok config add-authtoken ${{ secrets.NGROK_AUTH_KEY }} > /dev/nul
 
-          # Wait for Tailscale to assign an IP
-          tsIP=""
-          retries=0
-          while [ -z "$tsIP" ] && [ $retries -lt 10 ]; do
-              tsIP=$(tailscale ip -4)
-              echo "Attempt $retries: Tailscale IP = $tsIP"
-              sleep 5
-              retries=$((retries+1))
-          done
-
-          if [ -z "$tsIP" ]; then
-              echo "Tailscale IP not assigned. Exiting."
-              exit 1
-          fi
-          echo "TAILSCALE_IP=$tsIP" >> $GITHUB_ENV
-          echo "Tailscale IP: $tsIP"
-
-          # Check if Docker is running
-          sudo systemctl status docker || sudo systemctl start docker
-
-          # Pull the image first (to see if there are any issues)
-          echo "Pulling Open WebUI image..."
-          docker pull ghcr.io/open-webui/open-webui:main
-
-          # Remove old container if exists
-          docker stop open-webui 2>/dev/null || true
-          docker rm open-webui 2>/dev/null || true
-
-          # Run Open WebUI on port 80
-          echo "Starting Open WebUI container..."
-          docker run -d \
-            -p 80:8080 \
-            --add-host=host.docker.internal:host-gateway \
-            -v open-webui:/app/backend/data \
-            --name open-webui \
-            --restart unless-stopped \
-            ghcr.io/open-webui/open-webui:main
-
-          # Wait for container to start
-          echo "Waiting for container to start..."
-          sleep 15
-
-          # Check container status
-          echo "Container status:"
-          docker ps -a | grep open-webui
-
-          # Check container logs
-          echo "Container logs:"
-          docker logs open-webui --tail 50
-
-      - name: Verify Accessibility
+      - name: Create LiteLLM config
         run: |
-          echo "Tailscale IP: $TAILSCALE_IP"
-          
-          # Get public IP
-          publicIP=$(curl -s https://ipinfo.io/ip)
-          echo "Public IP: $publicIP"
+          cat > config.yaml <<'EOF'
+          model_list:
+            - model_name: qwen3.5:4b
+              litellm_params:
+                model: ollama/qwen3.5:4b
+                api_base: http://localhost:11434
+                num_ctx: 32768
 
-          # Check if container is running
-          if ! docker ps | grep -q open-webui; then
-              echo "❌ Container is not running!"
-              docker logs open-webui --tail 50
-              exit 1
-          fi
+          general_settings:
+            master_key: ${{ secrets.LITELLM_SECRET_KEY }}
+            dangerously_permit_weak_or_unset_master_key: true
+          EOF
+        
 
-          # Test localhost
-          echo "Testing localhost:80..."
-          sleep 5
-          curl -v http://localhost:80 2>&1 | head -20
-          
-          if [ $? -eq 0 ]; then
-              echo "✅ Localhost:80 is accessible"
-          else
-              echo "❌ Localhost:80 is not accessible"
-              echo "Checking if anything is listening on port 80..."
-              sudo netstat -tlnp | grep :80
-              echo "Container ports:"
-              docker port open-webui
-          fi
-
-          # Test Tailscale IP
-          echo "Testing Tailscale IP on port 80..."
-          timeout 10 curl -v http://$TAILSCALE_IP:80 2>&1 | head -20
-          
-          if [ $? -eq 0 ]; then
-              echo "✅ Tailscale IP:80 is accessible"
-          else
-              echo "❌ Tailscale IP:80 is not accessible"
-              echo "Checking Tailscale status..."
-              tailscale status
-          fi
-
-      - name: Display Access Information
+      - name: Run LiteLLM
         run: |
-          publicIP=$(curl -s https://ipinfo.io/ip)
+          ngrok http 8080 --url https://plunder-rework-handiwork.ngrok-free.dev &
           
-          echo ""
-          echo "=========================================="
-          echo "✅ Open WebUI is running!"
-          echo "=========================================="
-          echo "📌 Access URLs:"
-          echo ""
-          echo "🔹 Via Tailscale (recommended):"
-          echo "   http://$TAILSCALE_IP"
-          echo ""
-          echo "🔹 Via Public IP (may not work):"
-          echo "   http://$publicIP"
-          echo ""
-          echo "⚠️  Note: GitHub Actions runners may not expose public ports"
-          echo "🔒 Use Tailscale IP for reliable access"
-          echo "=========================================="
-          echo ""
-          echo "Container status:"
-          docker ps | grep open-webui
-          echo ""
-          echo "Container logs (last 10 lines):"
-          docker logs open-webui --tail 10
+          export LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY=true
+          litellm --config config.yaml --host 0.0.0.0 --port 8080
 
       - name: Maintain Connection
         run: |
           echo "Starting maintenance loop..."
           
           while true; do
-              # Check if container is still running
-              if ! docker ps | grep -q open-webui; then
-                  echo "[$(date)] ❌ Container stopped! Restarting..."
-                  docker start open-webui
-                  sleep 10
-              fi
-              
-              echo "[$(date)] ✅ Open WebUI is active"
-              echo "   🌐 http://$TAILSCALE_IP"
-              echo "   Container status:"
-              docker ps | grep open-webui
+              echo "[$(date)] ✅ LiteLLM is active"
+              echo "   🌐 "
               echo ""
               
               sleep 300
