@@ -55,7 +55,7 @@ jobs:
         run: |
           NGROK_AUTHTOKEN=${{ secrets.NGROK_AUTH_KEY }} ngrok http 8080 --url https://plunder-rework-handiwork.ngrok-free.dev &
           sudo localtonet --install-service --authtoken ${{ secrets.LOCALTONET_AUTH_KEY }}
-          sudo localtonet --status-service --authtoken ${{ secrets.LOCALTONET_AUTH_KEY }}
+          sudo localtonet --status-service --authtoken ${{ secrets.LOCALTONET_AUTH_KEY }} &
           
           export LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY=true
           litellm --config config.yaml --host 0.0.0.0 --port 8080
