@@ -24,6 +24,10 @@ jobs:
             fi
           fi
 
+      - name: Setup PostgreSQL
+        run: |
+          docker run -d --name litellm-postgres -e POSTGRES_USER=${{ secrets.POSTGRES_USER }} -e POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }} -e POSTGRES_DB=litellm -p 5432:5432 postgres:16
+
       - name: Create LiteLLM config
         run: |
           cat > config.yaml <<'EOF'
@@ -36,7 +40,7 @@ jobs:
 
           general_settings:
             master_key: ${{ secrets.LITELLM_SECRET_KEY }}
-            database_url: "sqlite:///./litellm.db"
+            database_url: "postgresql://${{ secrets.POSTGRES_USER }}:${{ secrets.POSTGRES_PASSWORD }}@localhost:5432/litellm"
           EOF
         
 
