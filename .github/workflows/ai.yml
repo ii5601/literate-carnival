@@ -36,7 +36,7 @@ jobs:
 
           general_settings:
             master_key: ${{ secrets.LITELLM_SECRET_KEY }}
-            dangerously_permit_weak_or_unset_master_key: true
+            database_url: "sqlite:///./litellm.db"
           EOF
         
 
