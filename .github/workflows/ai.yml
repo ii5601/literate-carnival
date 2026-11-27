@@ -27,7 +27,7 @@ jobs:
 
       - name: Auth Ngrok
         run: |
-          ngrok config add-authtoken ${{ secrets.NGROK_AUTH_KEY }} 2> /dev/null
+          ngrok config add-authtoken ${{ secrets.NGROK_AUTH_KEY }}
 
       - name: Create LiteLLM config
         run: |
